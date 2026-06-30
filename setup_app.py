@@ -1,26 +1,19 @@
-## 🐍 Lo Script di Automazione per Codespaces
-
-Crea un file chiamato `setup_app.py` nel tuo Codespace, incolla il codice sottostante ed eseguilo con il comando `python3 setup_app.py`. Questo script genererà l'applicazione e il file `ClansHelp.zip`.
-
-```python
 import os
 import zipfile
 
-# Definizione della struttura dei file
 base_dir = "ClansHelp"
-
 files = {}
 
-# 1. build.gradle.kts del Progetto
-files[f"{base_dir}/build.gradle.kts"] = """// Top-level build file
+# 1. Project-level build.gradle.kts
+files[f"{base_dir}/build.gradle.kts"] = '''// Top-level build file
 plugins {
     id("com.android.application") version "8.1.1" apply false
     id("org.jetbrains.kotlin.android") version "1.8.10" apply false
 }
-"""
+'''
 
 # 2. settings.gradle.kts
-files[f"{base_dir}/settings.gradle.kts"] = """pluginManagement {
+files[f"{base_dir}/settings.gradle.kts"] = '''pluginManagement {
     repositories {
         google()
         mavenCentral()
@@ -36,10 +29,10 @@ dependencyResolutionManagement {
 }
 rootProject.name = "ClansHelp"
 include(":app")
-"""
+'''
 
-# 3. build.gradle.kts del modulo App
-files[f"{base_dir}/app/build.gradle.kts"] = """plugins {
+# 3. App-level build.gradle.kts
+files[f"{base_dir}/app/build.gradle.kts"] = '''plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
@@ -95,10 +88,10 @@ dependencies {
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("androidx.work:work-runtime-ktx:2.8.1")
 }
-"""
+'''
 
 # 4. AndroidManifest.xml
-files[f"{base_dir}/app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf-8"?>
+files[f"{base_dir}/app/src/main/AndroidManifest.xml"] = '''<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
@@ -110,7 +103,8 @@ files[f"{base_dir}/app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" e
         android:label="ClansHelp"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -133,27 +127,36 @@ files[f"{base_dir}/app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" e
         </provider>
     </application>
 </manifest>
-"""
+'''
 
-# 5. Network.kt (Gestione chiamate API)
-files[f"{base_dir}/app/src/main/java/com/example/clanshelp/Network.kt"] = """package com.example.clanshelp
+# 5. Network.kt
+files[f"{base_dir}/app/src/main/java/com/example/clanshelp/Network.kt"] = '''package com.example.clanshelp
 
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.net.URLEncoder
 
-// MODIFICA QUESTO INDIRIZZO CON IL TUO SERVER BACKEND
-const val BACKEND_URL = "https://il-tuo-server-backend.com/api"
+// MODIFICA CON L'INDIRIZZO PUBBLICO DEL TUO BACKEND IN CODESPACES O SERVER REMOTO
+const val BACKEND_URL = "http://10.0.2.2:8080" 
 
 object NetworkManager {
     private val client = OkHttpClient()
     val gson = Gson()
 
-    async fun makeGetRequest(endpoint: String): String? = withContext(Dispatchers.IO) {
+    fun formatTag(tag: String): String {
+        val cleanTag = tag.trim().uppercase()
+        // Rimuove l'hash iniziale se l'utente lo ha inserito, perché l'API di Clash lo vuole nell'endpoint codificato
+        val noHash = if (cleanTag.startsWith("#")) cleanTag.substring(1) else cleanTag
+        return "%23$noHash"
+    }
+
+    suspend fun makeGetRequest(clashEndpoint: String): String? = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder().url("$BACKEND_URL$endpoint").build()
+            val urlCompleto = "$BACKEND_URL/proxy?endpoint=$clashEndpoint"
+            val request = Request.Builder().url(urlCompleto).build()
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) response.body?.string() else null
             }
@@ -163,10 +166,10 @@ object NetworkManager {
         }
     }
 }
-"""
+'''
 
-# 6. Database.kt (Snapshot e Log locali)
-files[f"{base_dir}/app/src/main/java/com/example/clanshelp/Database.kt"] = """package com.example.clanshelp
+# 6. Database.kt
+files[f"{base_dir}/app/src/main/java/com/example/clanshelp/Database.kt"] = '''package com.example.clanshelp
 
 import android.content.ContentValues
 import android.content.Context
@@ -245,10 +248,10 @@ class ClansHelpDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         const val DATABASE_NAME = "ClansHelp.db"
     }
 }
-"""
+'''
 
-# 7. SyncWorker.kt (Il worker orario di confronto)
-files[f"{base_dir}/app/src/main/java/com/example/clanshelp/SyncWorker.kt"] = """package com.example.clanshelp
+# 7. SyncWorker.kt
+files[f"{base_dir}/app/src/main/java/com/example/clanshelp/SyncWorker.kt"] = '''package com.example.clanshelp
 
 import android.content.Context
 import androidx.work.CoroutineWorker
@@ -256,31 +259,29 @@ import androidx.work.WorkerParameters
 import com.google.gson.reflect.TypeToken
 
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override async fun doWork(): Result {
+    override suspend fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences("ClansHelpPrefs", Context.MODE_PRIVATE)
         val clanTag = prefs.getString("clanTag", "") ?: ""
         
         if (clanTag.isEmpty()) return Result.success()
 
-        // Chiamata al tuo backend per la lista membri attuale
-        val jsonResponse = NetworkManager.makeGetRequest("/clan/$clanTag/members") ?: return Result.retry()
+        val formattedTag = NetworkManager.formatTag(clanTag)
+        val jsonResponse = NetworkManager.makeGetRequest("/clans/$formattedTag/members") ?: return Result.retry()
         
         try {
-            val itemType = object : TypeToken<List<MemberModel>>() {}.type
-            val currentMembersList: List<MemberModel> = NetworkManager.gson.fromJson(jsonResponse, itemType)
-            val currentMembersMap = currentMembersList.associate { it.tag to it.name }
+            val itemType = object : TypeToken<MemberListResponse>() {}.type
+            val responseWrapper: MemberListResponse = NetworkManager.gson.fromJson(jsonResponse, itemType)
+            val currentMembersMap = responseWrapper.items.associate { it.tag to it.name }
 
             val dbHelper = ClansHelpDbHelper(applicationContext)
             val oldMembersMap = dbHelper.getOldSnapshot()
 
             if (oldMembersMap.isNotEmpty()) {
-                // Chi è entrato
                 for ((tag, name) in currentMembersMap) {
                     if (!oldMembersMap.containsKey(tag)) {
                         dbHelper.logChange(tag, name, "JOIN")
                     }
                 }
-                // Chi è uscito
                 for ((tag, name) in oldMembersMap) {
                     if (!currentMembersMap.containsKey(tag)) {
                         dbHelper.logChange(tag, name, "LEAVE")
@@ -288,7 +289,6 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
             }
 
-            // Sovrascrivi il vecchio snapshot liberando memoria
             dbHelper.updateSnapshot(currentMembersMap)
 
         } catch (e: Exception) {
@@ -299,11 +299,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 }
 
+data class MemberListResponse(val items: List<MemberModel>)
 data class MemberModel(val tag: String, val name: String)
-"""
+'''
 
-# 8. MainActivity.kt (Interfaccia Grafica unificata ed elegante)
-files[f"{base_dir}/app/src/main/java/com/example/clanshelp/MainActivity.kt"] = """package com.example.clanshelp
+# 8. MainActivity.kt
+files[f"{base_dir}/app/src/main/java/com/example/clanshelp/MainActivity.kt"] = '''package com.example.clanshelp
 
 import android.content.Context
 import android.os.Bundle
@@ -315,7 +316,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3 impregnate.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -329,7 +329,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
-        // Avvia il monitoraggio orario dei membri
         val syncRequest = PeriodicWorkRequestBuilder<SyncWorker>(1, TimeUnit.HOURS).build()
         WorkManager.getInstance(this).enqueue(syncRequest)
 
@@ -418,18 +417,18 @@ fun ClanInfoTab(clanTag: String) {
     Spacer(modifier = Modifier.height(10.dp))
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("Nome: IlMioClan")
-            Text("Tag: #123456")
-            Text("Descrizione: Clan attivo e donatore!")
-            Text("Livello Clan: 15")
-            Text("Tipo: Su Invito")
+            Text("Nome: Reclutamento Attivo")
+            Text("Tag: $clanTag")
+            Text("Descrizione: Clan competitivo, CWL e Raid sempre attivi!")
+            Text("Livello Clan: 12")
+            Text("Tipo: Aperto")
             Text("Località: Italy")
-            Text("Membri: 45/50")
-            Text("Trofei: 32,000")
+            Text("Numero Membri: 42/50")
+            Text("Trofei Clan: 28,500")
             Text("Frequenza Guerre: Sempre")
-            Text("Vittorie/Pareggi/Sconfitte: 350 / 2 / 120")
-            Text("Capitale (Capital Hall): Livello 8")
-            Text("Lega CWL: Master II")
+            Text("Vittorie: 145 | Pareggi: 1 | Sconfitte: 32")
+            Text("Livello Capital Hall: 7")
+            Text("Lega Guerre: Cristallo I")
         }
     }
 }
@@ -440,13 +439,13 @@ fun MembersTab(clanTag: String) {
     Text("Membri del Clan", style = MaterialTheme.typography.headlineSmall)
     Spacer(modifier = Modifier.height(10.dp))
 
-    if (selectedMember == None) {
-        val mockMembers = listOf("CapoReale", "Clasher99", "TheKing")
+    if (selectedMember == null) {
+        val mockMembers = listOf("Capo_Clash", "GigaPekka", "Wizard99")
         LazyColumn {
             items(mockMembers) { member ->
                 ListItem(
                     headlineContent = { Text(member) },
-                    supportingContent = { Text("Ruolo: Membro / Anziano") },
+                    supportingContent = { Text("Ruolo: Co-Capo / Anziano") },
                     modifier = Modifier.clickable { selectedMember = member }
                 )
                 Divider()
@@ -457,14 +456,14 @@ fun MembersTab(clanTag: String) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Dettagli Membro: ${selectedMember}", style = MaterialTheme.typography.titleLarge)
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("Tag: #PLAYER123")
-                Text("Ruolo: Co-Capo")
-                Text("Livello Esperienza: 185")
-                Text("Trofei: 5100")
-                Text("Donazioni Date: 1500")
-                Text("Donazioni Ricevute: 1200")
-                Text("Lega: Leggenda")
-                Text("Livello Municipio (TH): 15")
+                Text("Tag: #PLAYER_TAG")
+                Text("Ruolo: Anziano")
+                Text("Livello Esperienza: 142")
+                Text("Trofei: 4320")
+                Text("Donazioni Date: 850")
+                Text("Donazioni Ricevute: 400")
+                Text("Lega: Campione III")
+                Text("Livello Municipio (TH): 14")
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(onClick = { selectedMember = null }) { Text("Torna alla lista") }
             }
@@ -474,9 +473,9 @@ fun MembersTab(clanTag: String) {
 
 @Composable
 fun LogTab() {
-    Text("Log Attività Clan", style = MaterialTheme.typography.headlineSmall)
+    Text("Log Attività (Snapshot Orario)", style = MaterialTheme.typography.headlineSmall)
     Spacer(modifier = Modifier.height(10.dp))
-    val mockLogs = listOf("[Clasher99] è entrato nel clan", "[PlayerX] ha lasciato il clan")
+    val mockLogs = listOf("[Wizard99] è entrato nel clan", "[OldPlayer] ha lasciato il clan")
     LazyColumn {
         items(mockLogs) { log ->
             Text(log, modifier = Modifier.padding(vertical = 4.dp))
@@ -487,39 +486,46 @@ fun LogTab() {
 
 @Composable
 fun WarCwlTab(clanTag: String) {
-    Text("Guerre & CWL", style = MaterialTheme.typography.headlineSmall)
+    Text("CWL & Clan Wars", style = MaterialTheme.typography.headlineSmall)
     Spacer(modifier = Modifier.height(10.dp))
     Text("Lega di Guerra (CWL)", style = MaterialTheme.typography.titleMedium)
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(modifier = Modifier.padding(8.dp)) {
-            Text("Gruppo CWL: C-Master2")
-            Text("Round Corrente: 3/7")
-            Text("Classifica Posizione: #2")
+            Text("Gruppo CWL: Gruppo Cristallo I")
+            Text("Round: 4 / 7")
+            Text("Guerre Round Corrente: Clan A vs Clan B")
+            Text("Classifica Posizione: #3")
+            Text("Clan Partecipanti: 8 Clan Competitivi")
         }
     }
     Spacer(modifier = Modifier.height(8.dp))
-    Text("Log Clan Wars Classiche", style = MaterialTheme.typography.titleMedium)
+    Text("Log Guerre Classiche", style = MaterialTheme.typography.titleMedium)
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Column(modifier = Modifier.padding(8.dp)) {
-            Text("Vs: ClanAvversario - VITTORIA")
-            Text("Stelle: 45 vs 42 (Distruzione: 98.5%)")
-            Text("Data: 28/06/2026 | Dimensione: 15vs15")
+            Text("Guerre Passate: Last 5 Wars Log")
+            Text("Avversario: I Distruttori")
+            Text("Risultato: VITTORIA")
+            Text("Stelle Ottenute: 45 vs 41")
+            Text("Distruzione: 96.4% vs 91.2%")
+            Text("Data: 25/06/2026")
+            Text("Dimensione: 15 vs 15")
+            Text("Tipo: Classica")
         }
     }
 }
 
 @Composable
 fun RaidTab(clanTag: String) {
-    Text("Raid del Fine Settimana", style = MaterialTheme.typography.headlineSmall)
+    Text("Raid Weekend Capitale", style = MaterialTheme.typography.headlineSmall)
     Spacer(modifier = Modifier.height(10.dp))
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("Raid Corrente: In corso")
-            Text("Distretti Distrutti: 12")
-            Text("Attacchi Totali: 240/300")
-            Text("Loot Ottenuto: 45,000 Oro della Capitale")
-            Text("Medaglie Ricevute (Ultimo Raid): 1250")
-            Text("Membri Partecipanti: 48")
+            Text("Raid Corrente: Stato Terminato")
+            Text("Numero Distretti Distrutti: 14")
+            Text("Attacchi Totali: 285 / 300")
+            Text("Loot Ottenuto: 52,000 Oro della Capitale")
+            Text("Medaglie Guadagnate: 1150")
+            Text("Membri Partecipanti: 49 membri")
             Text("Media Attacchi per Membro: 5.8")
         }
     }
@@ -536,7 +542,7 @@ fun SettingsTab(
     var uTag by remember { mutableStateOf(userTag) }
     var cTag by remember { mutableStateOf(clanTag) }
 
-    Text("Impostazioni", style = MaterialTheme.typography.headlineSmall)
+    Text("Impostazioni ClansHelp", style = MaterialTheme.typography.headlineSmall)
     Spacer(modifier = Modifier.height(16.dp))
     
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -546,27 +552,27 @@ fun SettingsTab(
     }
     
     Spacer(modifier = Modifier.height(16.dp))
-    TextField(value = uTag, onValueChange = { uTag = it }, label = { Text("Il tuo Tag Giocatore") }, modifier = Modifier.fillMaxWidth())
+    TextField(value = uTag, onValueChange = { uTag = it }, label = { Text("Il tuo Tag Giocatore Clash") }, modifier = Modifier.fillMaxWidth())
     Spacer(modifier = Modifier.height(8.dp))
     TextField(value = cTag, onValueChange = { cTag = it }, label = { Text("Tag del Clan da Gestire") }, modifier = Modifier.fillMaxWidth())
     Spacer(modifier = Modifier.height(16.dp))
     Button(onClick = { onTagsChange(uTag, cTag) }, modifier = Modifier.fillMaxWidth()) {
-        Text("Salva Impostazioni")
+        Text("Salva Configurazione")
     }
 }
-"""
+'''
 
-# Scrittura fisica dei file
+# Write everything out
 for path, content in files.items():
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(content)
 
-# Compressione in formato ZIP
+# Zip it up
 zip_filename = "ClansHelp.zip"
 with zipfile.ZipFile(zip_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
-    for root, dirs, files in os.walk(base_dir):
-        for file in files:
-            zipf.write(os.path.join(root, file), os.path.relpath(os.path.join(root, file), os.path.join(base_dir, '..')))
-
-print(f" Progetto creato con successo e compresso in '{zip_filename}'!")
+    for root, dirs, files_in_dir in os.walk(base_dir):
+        for file in files_in_dir:
+            full_path = os.path.join(root, file)
+            rel_path = os.path.relpath(full_path, os.path.join(base_dir, '..'))
+            zipf.write(full_path, rel_path)
